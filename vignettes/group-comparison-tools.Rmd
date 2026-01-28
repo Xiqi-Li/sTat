@@ -1,0 +1,323 @@
+---
+title: "Group Comparison and Feature Association Utilities"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Group Comparison and Feature Association Utilities}
+  %\VignetteEncoding{UTF-8}
+  %\VignetteEngine{knitr::rmarkdown}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4
+)
+```
+
+## Overview
+
+This package provides utilities for comparing numeric features across groups and
+for testing associations between multiple features and outcomes. The functions
+are designed for reproducible statistical workflows commonly used in
+biomedical, omics, and exploratory data analysis.
+
+The package supports:
+- Two-group comparisons using t-tests or Wilcoxon rank-sum tests
+- Multiple-testing adjustment with standard procedures
+- NA-safe wrappers for robust batch testing
+- Multi-group Wilcoxon testing (pairwise and one-vs-rest)
+- Regression-based feature–outcome association testing
+- Correlation-based feature–outcome screening
+- Matrix-based row-wise t-tests for high-dimensional data
+
+All examples below use real, built-in R datasets.
+
+```{r packages, warning=FALSE, message=FALSE}
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(sTat)
+
+```
+
+```{r dt-helper}
+
+kbl <- function(x, digits = 4, caption = NULL) {
+  knitr::kable(x, format = "html", digits = digits, caption = caption)
+}
+
+```
+
+## Two-group comparison with compare_two_groups()
+
+```{r twogroup-data, warning=FALSE, message=FALSE}
+dat2 <- mtcars %>%
+  rownames_to_column("car") %>%
+  mutate(
+    transmission = factor(am, levels = c(0, 1), labels = c("Automatic", "Manual"))
+  )
+
+kbl(head(dat2))
+```
+
+```{r compare-two-groups-wilcox, warning=FALSE, message=FALSE}
+compare_two_groups(
+  dat = dat2,
+  value_col = "mpg",
+  group_col = "transmission",
+  method = "wilcox"
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+```{r compare-two-groups-ttest, warning=FALSE, message=FALSE}
+compare_two_groups(
+  dat = dat2,
+  value_col = "mpg",
+  group_col = "transmission",
+  method = "t.test"
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+## Multi-metric workflow with p-value adjustment
+
+```{r pivot-longer-workflow, warning=FALSE, message=FALSE}
+merged_data <- dat2 %>%
+  mutate(clinical_benefit = if_else(vs == 1, "CB", "NCB"))
+
+merged_data%>%head()
+
+numeric_cols <- c("mpg", "disp", "hp", "wt", "qsec")
+
+merged_data %>%
+  pivot_longer(
+    cols = all_of(numeric_cols),
+    names_to = "Metric",
+    values_to = "score"
+  ) %>%
+  group_by(Metric) %>%
+  group_modify(~ compare_two_groups(
+    dat = .x,
+    value_col = "score",
+    group_col = "clinical_benefit",
+    method = "wilcox"
+  )) %>%
+  ungroup() %>%
+  add_p_adjust(p_col = "p_value", method = "BH") %>%
+  arrange(p_adj)%>%
+  head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+## NA-safe two-group testing
+
+```{r safe-compare, warning=FALSE, message=FALSE}
+safe_compare_two_groups(
+  dat = merged_data,
+  value_col = "mpg",
+  group_col = "clinical_benefit",
+  groups = c("CB", "NCB")
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+## Multi-group Wilcoxon testing
+
+```{r multigroup-data, warning=FALSE, message=FALSE}
+dat3 <- iris %>%
+  as_tibble() %>%
+  rename(group = Species)
+head(dat3)%>%kbl()%>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+```{r multigroup-pairwise, warning=FALSE, message=FALSE}
+compare_multi_groups_wilcox(
+  dat = dat3,
+  value_col = "Sepal.Length",
+  group_col = "group",
+  mode = "pairwise",
+  p_adjust_method = "BH"
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+```{r multigroup-one-vs-rest, warning=FALSE, message=FALSE}
+compare_multi_groups_wilcox(
+  dat = dat3,
+  value_col = "Sepal.Length",
+  group_col = "group",
+  mode = "one_vs_rest",
+  p_adjust_method = "BH"
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+## Feature–outcome association testing
+
+```{r compareFeatures-association, warning=FALSE, message=FALSE}
+compareFeatures(
+  D = mtcars %>% as_tibble(),
+  features = c("disp", "hp", "qsec"),
+  outcomes = c("mpg", "am"),
+  method = "association",
+  ctrlVs = c("wt"),
+  padjByOutcome = TRUE
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+## Correlation-based screening
+
+```{r compareFeatures-correlation, warning=FALSE, message=FALSE}
+compareFeatures(
+  D = mtcars %>% as_tibble(),
+  features = c("disp", "hp", "wt", "qsec"),
+  outcomes = c("mpg"),
+  method = "correlation",
+  corMethod = "spearman",
+  padjByOutcome = TRUE
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+## Matrix-based t-tests
+
+```{r matrix-setup, warning=FALSE, message=FALSE}
+X <- iris[, 1:4] %>% as.matrix()
+classVector <- iris$Species
+dataMatrix <- t(X)
+rownames(dataMatrix) <- colnames(iris)[1:4]
+head(dataMatrix)%>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+```{r ttests-pairwise, warning=FALSE, message=FALSE}
+mx.t.res=performTtestsAllClassesEachPair(
+  dataMatrix = dataMatrix,
+  classVector = classVector
+)
+  
+mx.t.res$P.Values%>%head %>%kbl(caption = "P.Values") %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+
+mx.t.res$Difference.Between.Means%>%head %>%kbl(caption = "Difference.Between.Means") %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+```{r ttests-one-vs-rest, warning=FALSE, message=FALSE}
+mx.t.res.oneVsRest=performTtestsAllClassesOneVsRest(
+  dataMatrix = dataMatrix,
+  classVector = classVector
+)
+mx.t.res.oneVsRest$P.Values%>%
+  head %>%kbl(caption = "P.Values") %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+mx.t.res.oneVsRest$Difference.Between.Means%>%
+  head %>%kbl(caption = "P.Values") %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```
+
+```{r ttests-rows, warning=FALSE, message=FALSE}
+g1 <- classVector == "setosa"
+g2 <- classVector == "versicolor"
+
+performTtestsAllRows(
+  dataGroup1 = dataMatrix[, g1, drop = FALSE],
+  dataGroup2 = dataMatrix[, g2, drop = FALSE]
+)%>% head %>%kbl() %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  ) %>%
+  kableExtra::scroll_box(
+    width = "100%"
+  )
+```

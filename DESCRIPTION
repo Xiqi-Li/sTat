@@ -1,0 +1,20 @@
+Package: sTat
+Type: Package
+Title: Group Comparison and Feature Association Utilities
+Version: 0.1.0
+Authors@R: 
+    person("Cece", "Li",
+           email = "cece_li@outlook.com",
+           role = c("aut", "cre"))
+Description: provides utilities for comparing numeric features across groups and for testing associations between multiple features and outcomes.
+License: MIT
+Encoding: UTF-8
+Imports:
+    dplyr,
+    rstatix,
+    tibble,
+    tidyr,
+    knitr
+LazyData: true
+RoxygenNote: 7.2.3
+VignetteBuilder: knitr
